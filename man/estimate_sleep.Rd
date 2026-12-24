@@ -5,25 +5,33 @@
 \alias{estimate_sleep}
 \title{Estimate Sleep from Wrist-Worn Accelerometry}
 \usage{
-sl_python_modules_installed(component = c("models", "features"))
+sl_python_modules_installed(component = c("models", "features", "legacy"))
 
 estimate_sleep(data, epoch = 30L, model_dir, cores = 1L)
 }
 \arguments{
 \item{component}{Python dependency set to check. The default, \code{"models"},
-checks all modules needed for sleep classification; \code{"features"} checks
-only the feature-extraction modules.}
+checks the modules needed to classify sleep from converted \code{.npz} models,
+which is numpy-only; \code{"features"} checks only the feature-extraction
+modules; \code{"legacy"} checks the pinned scikit-learn stack needed to read
+the original pickled \code{.sav} models.}
 
 \item{data}{A \code{data.frame} with columns of \code{timestamp}, \code{x}, \code{y}, \code{z}}
 
 \item{epoch}{Time in seconds for the time interval estimate}
 
 \item{model_dir}{path to the folder with models from
-\doi{10.5281/zenodo.3752645}}
+\doi{10.5281/zenodo.3752645}. Either the converted \code{.npz} models written by
+\code{\link[=sl_convert_models]{sl_convert_models()}}, which are predicted with numpy alone, or the
+original pickled \code{.sav} models, which additionally need the pinned
+\code{scikit-learn} 0.22.1 stack (see \code{\link[=py_require_sleeper_legacy]{py_require_sleeper_legacy()}}).
+Converted models are used when both are present.}
 
 \item{cores}{Number of workers to use for model prediction. Any non-zero
 integer accepted by Python \code{joblib} is allowed; \code{-1} uses all available
-workers. Defaults to one worker for CRAN compatibility.}
+workers. Defaults to one worker for CRAN compatibility. This applies only
+to the legacy \code{.sav} path; the numpy predictor used for \code{.npz} models is
+vectorised and single-threaded, and ignores \code{cores}.}
 }
 \value{
 A \code{tibble} of times and classification of category.
@@ -34,6 +42,7 @@ Estimate Sleep from Wrist-Worn Accelerometry
 \examples{
 \donttest{
   if (sl_python_modules_installed("models")) {
+    # Ships converted: prediction needs numpy only.
     models = sl_example_model()
     if (!is.null(models) && requireNamespace("readr", quietly = TRUE)) {
       file = system.file("extdata", "example_data.csv.gz", package = "sleeper")

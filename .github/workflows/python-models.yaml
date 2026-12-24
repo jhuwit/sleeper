@@ -1,0 +1,63 @@
+# Round-trip test for model conversion (`sl_convert_models()`).
+#
+# The normal prediction path needs numpy only, so the R-CMD-check matrix covers
+# it on every platform (tests/testthat/test-predict-npz.R). What that matrix
+# cannot cover is reading the original pickles: that needs scikit-learn 0.22.1,
+# which publishes wheels only up to Python 3.8 and none for arm64, so it cannot
+# be provisioned on the macos-latest runners.
+#
+# This job provisions that pinned stack on ubuntu-latest and checks that a
+# model converted from a pickle predicts exactly what scikit-learn predicts.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+name: python-models.yaml
+
+permissions: read-all
+
+jobs:
+  convert-models:
+    runs-on: ubuntu-latest
+
+    name: model conversion round trip (ubuntu-latest)
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      NOT_CRAN: true
+      RETICULATE_PYTHON: managed
+      SLEEPER_TEST_PYTHON_MODELS: true
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::devtools, any::testthat, any::readr
+          needs: check
+
+      - name: Model conversion round trip
+        run: |
+          results <- devtools::test(
+            filter = "convert-legacy",
+            stop_on_failure = FALSE,
+            reporter = "summary"
+          )
+          results <- as.data.frame(results)
+          cat("\n--- results ---\n")
+          print(results[, c("file", "test", "nb", "failed", "skipped", "error")])
+          if (sum(results$failed) > 0 || any(results$error)) {
+            stop("Model conversion round-trip tests failed")
+          }
+          # A silent skip would leave this job green while testing nothing,
+          # which is the exact failure mode it exists to prevent.
+          if (nrow(results) == 0 || all(results$skipped)) {
+            stop("Conversion tests were skipped -- they must run in CI")
+          }
+        shell: Rscript {0}

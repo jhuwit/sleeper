@@ -8,6 +8,13 @@ test_that("model_df constructs expected model paths", {
   expect_equal(models$fold, 2)
   expect_equal(unname(unlist(models[1, c("binary", "nonwear")])), expected_names)
 
+  # Converted models use the same names with a different extension.
+  npz <- sleeper:::model_df(folds = 2, ext = "npz")
+  expect_equal(
+    unname(unlist(npz[1, c("binary", "nonwear")])),
+    sub("[.]sav$", ".npz", expected_names)
+  )
+
   model_dir <- file.path(tempdir(), "sleeper model directory")
   models <- sleeper:::model_df(model_dir, folds = 2:3)
   expect_equal(models$fold, 2:3)
@@ -46,8 +53,13 @@ test_that("sl_download_example_model handles unavailable downloads", {
   result = sl_example_model(model_dir)
 
 
+  # The bundled example models ship in the converted .npz format.
   example_files <- unlist(
-    sleeper:::model_df(model_dir, folds = 2)[c("binary", "nonwear")]
+    sleeper:::model_df(model_dir, folds = 2, ext = "npz")[c("binary", "nonwear")]
   )
   expect_true(all(file.exists(example_files)))
+  expect_equal(
+    unname(unlist(result[c("binary", "nonwear")])),
+    unname(example_files)
+  )
 })

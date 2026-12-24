@@ -20,18 +20,61 @@ remove_python_version = function(modules) {
 
 #' @rdname estimate_sleep
 #' @param component Python dependency set to check. The default, `"models"`,
-#'   checks all modules needed for sleep classification; `"features"` checks
-#'   only the feature-extraction modules.
+#'   checks the modules needed to classify sleep from converted `.npz` models,
+#'   which is numpy-only; `"features"` checks only the feature-extraction
+#'   modules; `"legacy"` checks the pinned scikit-learn stack needed to read
+#'   the original pickled `.sav` models.
 #' @export
-sl_python_modules_installed = function(component = c("models", "features")) {
+sl_python_modules_installed = function(
+    component = c("models", "features", "legacy")) {
   component = match.arg(component)
-  modules = if (component == "features") {
-    .sleeper_feature_modules
-  } else {
-    c(.sleeper_feature_modules, .sleeper_model_modules)
+  modules = .sleeper_modules_for(component)
+  .python_modules_available(modules)
+}
+
+# Modules each component needs, with any version bounds stripped: these are
+# import names, not install requirements.
+.sleeper_modules_for = function(component) {
+  modules = switch(
+    component,
+    features = .sleeper_feature_modules,
+    models = .sleeper_model_modules,
+    legacy = c(.sleeper_feature_modules, .sleeper_legacy_modules)
+  )
+  unique(remove_python_version(modules))
+}
+
+# Which model files `model_dir` holds. Converted `.npz` models are preferred
+# when both are present: they need no pinned scikit-learn.
+.sleeper_model_format = function(model_dir) {
+  if (length(list.files(model_dir, pattern = "[.]npz$")) > 0) {
+    return("npz")
   }
-  modules = remove_python_version(modules)
-  .python_modules_available(unique(modules))
+  if (length(list.files(model_dir, pattern = "[.]sav$")) > 0) {
+    return("sav")
+  }
+  NA_character_
+}
+
+# `reticulate::py_require()` can only add NEW packages once Python has started;
+# it cannot tighten or change a bound that is already registered. So if another
+# call initialised Python with a different stack, the requirements registered
+# just above were dropped with only a warning, and the import below fails in a
+# way that says nothing about the cause. Check explicitly and explain it.
+.assert_python_stack = function(component, what) {
+  if (.python_modules_available(.sleeper_modules_for(component))) {
+    return(invisible(TRUE))
+  }
+  stop(
+    "The Python modules needed for ", what, " are not available.\n",
+    "Python can only be configured once per R session, so this usually means ",
+    "Python was already started with a different set of requirements (for ",
+    "example by an earlier sl_features() or sl_python_modules_installed() ",
+    "call).\n",
+    "Restart R and call estimate_sleep() first, or use py_estimate_sleep(), ",
+    "which runs in a fresh R process.",
+    call. = FALSE
+  )
 }
 
 # `reticulate::py_module_available()` imports each target module. In
@@ -88,10 +131,16 @@ sl_features = function(data) {
 #' @param data A `data.frame` with columns of `timestamp`, `x`, `y`, `z`
 #' @param epoch Time in seconds for the time interval estimate
 #' @param model_dir path to the folder with models from
-#' \doi{10.5281/zenodo.3752645}
+#' \doi{10.5281/zenodo.3752645}. Either the converted `.npz` models written by
+#'   [sl_convert_models()], which are predicted with numpy alone, or the
+#'   original pickled `.sav` models, which additionally need the pinned
+#'   `scikit-learn` 0.22.1 stack (see [py_require_sleeper_legacy()]).
+#'   Converted models are used when both are present.
 #' @param cores Number of workers to use for model prediction. Any non-zero
 #'   integer accepted by Python `joblib` is allowed; `-1` uses all available
-#'   workers. Defaults to one worker for CRAN compatibility.
+#'   workers. Defaults to one worker for CRAN compatibility. This applies only
+#'   to the legacy `.sav` path; the numpy predictor used for `.npz` models is
+#'   vectorised and single-threaded, and ignores `cores`.
 #'
 #' @return A `tibble` of times and classification of category.
 #' @export
@@ -99,6 +148,7 @@ sl_features = function(data) {
 #' @examples
 #' \donttest{
 #'   if (sl_python_modules_installed("models")) {
+#'     # Ships converted: prediction needs numpy only.
 #'     models = sl_example_model()
 #'     if (!is.null(models) && requireNamespace("readr", quietly = TRUE)) {
 #'       file = system.file("extdata", "example_data.csv.gz", package = "sleeper")
@@ -135,11 +185,30 @@ estimate_sleep = function(
   )
   model_dir = normalizePath(model_dir, winslash = "/", mustWork = TRUE)
 
-  # Model prediction requires the complete Python stack, whereas
-  # `sl_features()` only requests its smaller feature-extraction stack.
-  py_require_sleeper()
+  # Converted `.npz` models are predicted with numpy alone; the original
+  # pickled `.sav` models still need the stack that wrote them. Decide from
+  # what is actually in `model_dir`, so only one of the two is ever requested.
+  format = .sleeper_model_format(model_dir)
+  assertthat::assert_that(
+    !is.na(format),
+    msg = paste0(
+      "model_dir contains no model files. Expected converted .npz models ",
+      "(see sl_convert_models()) or the original .sav models from ",
+      "https://doi.org/10.5281/zenodo.3752645"
+    )
+  )
 
-  file = system.file("get_sleep_stage.py", package = "sleeper")
+  if (format == "npz") {
+    py_require_sleeper()
+    .assert_python_stack("models", "sleep classification")
+    script = "predict_sleep.py"
+  } else {
+    py_require_sleeper_legacy()
+    .assert_python_stack("legacy", "reading pickled .sav models")
+    script = "get_sleep_stage.py"
+  }
+
+  file = system.file(script, package = "sleeper")
   sleep_env = new.env()
   reticulate::source_python(file, envir = sleep_env)
 

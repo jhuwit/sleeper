@@ -2,9 +2,12 @@
 % Please edit documentation in R/py_require_sleeper.R
 \name{py_require_sleeper}
 \alias{py_require_sleeper}
+\alias{py_require_sleeper_legacy}
 \title{Command for \code{py_require} for the full \code{sleeper} workflow}
 \usage{
 py_require_sleeper(...)
+
+py_require_sleeper_legacy(...)
 }
 \arguments{
 \item{...}{arguments to pass to \code{\link[reticulate:py_require]{reticulate::py_require()}}}
@@ -13,5 +16,13 @@ py_require_sleeper(...)
 A logical value indicating whether the package is available.
 }
 \description{
-Command for \code{py_require} for the full \code{sleeper} workflow
+\code{py_require_sleeper()} registers what the normal workflow needs: feature
+extraction and prediction from converted \code{.npz} models, which is numpy-only
+and runs on current Python.
+}
+\details{
+\code{py_require_sleeper_legacy()} registers the pinned stack needed to read the
+original pickled \code{.sav} models (Python 3.8, scikit-learn 0.22.1,
+numpy < 1.24).  Use it only to convert models with \code{\link[=sl_convert_models]{sl_convert_models()}}, or
+to predict directly from \code{.sav} files.
 }

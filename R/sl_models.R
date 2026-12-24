@@ -1,13 +1,14 @@
-model_df = function(model_dir = NULL, folds = 1:5) {
+model_df = function(model_dir = NULL, folds = 1:5, ext = "sav") {
   binary = nonwear = NULL
   rm(list = c("binary", "nonwear"))
   if (is.null(folds)) {
     folds = 1:5
   }
+  ext = sub("^[.]", "", ext)
   files = data.frame(
     fold = folds,
-    binary = paste0("fold", folds, "_binary_balanced_RF.sav"),
-    nonwear = paste0("fold", folds, "_nonwear_balanced_RF.sav")
+    binary = paste0("fold", folds, "_binary_balanced_RF.", ext),
+    nonwear = paste0("fold", folds, "_nonwear_balanced_RF.", ext)
   )
   if (!is.null(model_dir)) {
     model_dir = normalizePath(
@@ -35,10 +36,12 @@ model_df = function(model_dir = NULL, folds = 1:5) {
 sl_have_models = function(model_dir) {
 
   check = dir.exists(model_dir)
-  files = model_df(model_dir)
-  check = check &&
-    all(file.exists(files$binary)) &&
-    all(file.exists(files$nonwear))
+  # Either format counts: converted `.npz` models (see `sl_convert_models()`)
+  # are as usable as the original pickles, and are preferred.
+  check = check && any(vapply(c("npz", "sav"), function(ext) {
+    files = model_df(model_dir, ext = ext)
+    all(file.exists(files$binary)) && all(file.exists(files$nonwear))
+  }, logical(1)))
   if (!check) {
     msg = paste0("Some folds are missing. Download the data from: \n",
                  "https://doi.org/10.5281/zenodo.3752645 and unzip the output into ",
@@ -97,11 +100,14 @@ sl_example_model = function(
     overwrite = FALSE
 ) {
 
-  files = paste0("fold2_", c("binary", "nonwear"), "_balanced_RF.sav")
+  # The bundled examples ship converted: they predict with numpy alone, so the
+  # examples run anywhere, including on platforms with no scikit-learn 0.22.1
+  # wheels (arm64).
+  files = paste0("fold2_", c("binary", "nonwear"), "_balanced_RF.npz")
   files = system.file("extdata", files, package = "sleeper")
   dir.create(model_dir, recursive = TRUE, showWarnings = FALSE)
   file.copy(files, file.path(model_dir, basename(files)), overwrite = overwrite)
 
-  files = model_df(model_dir = model_dir, folds = 2)
+  files = model_df(model_dir = model_dir, folds = 2, ext = "npz")
   files
 }

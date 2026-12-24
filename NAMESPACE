@@ -3,6 +3,8 @@
 export(estimate_sleep)
 export(py_estimate_sleep)
 export(py_require_sleeper)
+export(py_require_sleeper_legacy)
+export(sl_convert_models)
 export(sl_download_models)
 export(sl_example_model)
 export(sl_features)
