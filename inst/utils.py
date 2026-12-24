@@ -47,7 +47,9 @@ def compute_entropy(data, bins=20):
 # Get difference of feature with respect to prev or next interval
 def get_diff_feat(feature, direction, time_diff, time_interval=30):
   window = int(time_diff / float(time_interval))
-  mean_feature = feature.rolling(window).mean().values
+  # `.values` is read-only under pandas' copy-on-write (pandas >= 3), and the
+  # border-condition loops below assign into this array.
+  mean_feature = feature.rolling(window).mean().values.copy()
   feature = feature.values.reshape(-1,1)
   mean_feature = mean_feature.reshape(-1,1)
   diff = np.zeros(feature.shape)
@@ -72,16 +74,16 @@ def get_diff_feat(feature, direction, time_diff, time_interval=30):
 # Aggregate statistics of features over a given time interval
 def get_stats(timestamp, feature, time_interval):
   feat_df = pd.DataFrame(data={'timestamp':timestamp, 'feature':feature})
-  feat_df.set_index('timestamp', inplace=True)
-  feat_mean = feat_df.resample(str(time_interval)+'S').mean()
-  feat_std = feat_df.resample(str(time_interval)+'S').std()
-  feat_min = feat_df.resample(str(time_interval)+'S').min()
-  feat_max = feat_df.resample(str(time_interval)+'S').max()
+  feat_df = feat_df.set_index('timestamp')
+  feat_mean = feat_df.resample(str(time_interval)+'s').mean()
+  feat_std = feat_df.resample(str(time_interval)+'s').std()
+  feat_min = feat_df.resample(str(time_interval)+'s').min()
+  feat_max = feat_df.resample(str(time_interval)+'s').max()
   feat_range = feat_max['feature'] - feat_min['feature']
-  feat_mad = feat_df.resample(str(time_interval)+'S').apply(mad)
-  feat_ent1 = feat_df.resample(str(time_interval)+'S')\
+  feat_mad = feat_df.resample(str(time_interval)+'s').apply(mad)
+  feat_ent1 = feat_df.resample(str(time_interval)+'s')\
                               .apply(compute_entropy, bins=20)
-  feat_ent2 = feat_df.resample(str(time_interval)+'S')\
+  feat_ent2 = feat_df.resample(str(time_interval)+'s')\
                               .apply(compute_entropy, bins=200)
   feat_prev30diff = get_diff_feat(feat_mean['feature'], 'prev', 30, time_interval)
   feat_next30diff = get_diff_feat(feat_mean['feature'], 'next', 30, time_interval)
